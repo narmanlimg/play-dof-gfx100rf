@@ -1,0 +1,159 @@
+<!doctype html><html lang="tr"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#050505"><meta name="robots" content="noindex,nofollow,noarchive">
+<meta name="referrer" content="no-referrer">
+<meta name="apple-mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-title" content="GFX100RF DOF">
+<link rel="manifest" href="./manifest.webmanifest?v=gfx100rf-1"><link rel="apple-touch-icon" href="./180.png?v=gfx100rf-1"><link rel="icon" href="./favicon.ico">
+<meta name="metrik-release" content="1798293244898:140938b6ea86450ef1b56ad7.bin">
+<title>GFX100RF DOF · Alan Derinliği</title>
+<style id="theme">
+body{background:#080808;color:#eee;font:16px system-ui;margin:0;display:grid;place-items:center;min-height:100svh}
+main{width:min(82vw,340px);padding:24px 0}
+h1{font-size:18px;letter-spacing:.025em;border-bottom:1px solid #333;padding-bottom:16px}
+p{color:#ccc;line-height:1.5}
+input,button{box-sizing:border-box;width:100%;min-height:48px;border-radius:6px;font:inherit;padding:10px 12px}
+input{background:#151515;border:1px solid #555;color:white}
+button{margin-top:12px;background:#eee;color:#111;font-weight:600;border:0}
+button:disabled{opacity:.6}
+small{display:block;margin-top:16px;color:#aaa;line-height:1.5}
+</style></head>
+<body><main>
+<h1 hidden>GFX100RF DOF</h1>
+<p role="status">Açılıyor…</p>
+<form hidden autocomplete="off">
+<input aria-label="Paylaşılan bağlantı" placeholder="Bağlantıyı buraya yapıştır" type="text" inputmode="url" spellcheck="false" autocapitalize="off" required>
+<button type="submit">Uygulamayı aç</button>
+<small>Bağlantı bu cihazda doğrulanır. Sunucuya gönderilmez.</small>
+</form>
+<button id="retry" hidden>Yeniden dene</button>
+</main>
+<script>
+(()=>{
+ const message=document.querySelector('p'),form=document.querySelector('form')
+ const input=form.querySelector('input'),button=form.querySelector('button'),retry=document.querySelector('#retry')
+ const slot='gfx100rf-access:'+location.pathname
+ const valid=value=>typeof value==='string'&&/^[A-Za-z0-9_-]{43}$/.test(value)
+ const hint='WhatsApp’taki bağlantının tamamını kopyalayıp aşağıya yapıştırın.'
+ const [version,file]=document.querySelector('meta[name="metrik-release"]').content.split(':')
+ async function decode(data,key){
+  const clear=await crypto.subtle.decrypt({name:'AES-GCM',iv:data.slice(0,12)},key,data.slice(12))
+  return JSON.parse(new TextDecoder().decode(clear))
+ }
+ function watchUpdates(key,raw){
+  let checking=false,pending=null
+  const pointers=new Set()
+  function install(){
+   if(!pending||document.hidden||pointers.size||document.querySelector('dialog[open]'))return
+   const target=new URL(location.href)
+   target.searchParams.set('v',pending)
+   target.hash=raw
+   pending=null
+   location.replace(target.href)
+  }
+  async function check(){
+   if(document.hidden||checking)return
+   if(pending)return install()
+   checking=true
+   const controller=new AbortController()
+   const timeout=setTimeout(()=>controller.abort(),12000)
+   const options={cache:'no-store',redirect:'error',signal:controller.signal}
+   try{
+    // Read the release marker and package name from the same published file.
+    const res=await fetch('./?check='+Date.now(),options)
+    if(!res.ok)return
+    const match=(await res.text()).match(/<meta name="metrik-release" content="(\d{13}):([a-f0-9]{24}\.bin)">/)
+    if(!match||match[1]<=version||match[1]===new URL(location.href).searchParams.get('v'))return
+    const next=await fetch('./'+match[2],{signal:controller.signal,redirect:'error'})
+    if(!next.ok)return
+    const data=new Uint8Array(await next.arrayBuffer())
+    const payload=await decode(data,key)
+    if(!payload.markup||!payload.style||!payload.program)return
+    pending=match[1]
+    install()
+   }catch{
+    // An interrupted check must leave the current calculator usable.
+   }finally{clearTimeout(timeout);checking=false}
+  }
+  document.addEventListener('pointerdown',e=>pointers.add(e.pointerId),true)
+  for(const type of ['pointerup','pointercancel'])document.addEventListener(type,e=>{
+   pointers.delete(e.pointerId)
+   if(pending)setTimeout(install,100)
+  },true)
+  document.addEventListener('close',install,true)
+  document.addEventListener('visibilitychange',()=>{
+   if(document.hidden)pointers.clear()
+   else check()
+  })
+  window.addEventListener('pageshow',e=>{if(e.persisted)check()})
+  window.addEventListener('online',check)
+  check()
+ }
+ let busy=false
+ function recover(text){
+  busy=false
+  document.querySelector('h1').hidden=false
+  message.textContent=text
+  form.hidden=false
+  button.disabled=false
+  retry.hidden=true
+ }
+ form.onsubmit=event=>{
+  event.preventDefault()
+  let url
+  try{url=new URL(input.value.trim())}catch{}
+  if(!url||url.origin!==location.origin||url.pathname!==location.pathname||!valid(url.hash.slice(1))){
+   recover('Bağlantı eksik veya yanlış. '+hint)
+   input.select()
+   return
+  }
+  unlock(url.hash.slice(1))
+ }
+ async function unlock(raw){
+  if(busy)return
+  if(!valid(raw))return recover(hint)
+  busy=true
+  button.disabled=true
+  message.textContent='Açılıyor…'
+  retry.hidden=true
+  let data
+  try{
+   const response=await fetch('./'+file)
+   if(!response.ok)throw Error()
+   data=new Uint8Array(await response.arrayBuffer())
+  }catch{
+   busy=false
+   form.hidden=true
+   message.textContent='Uygulama yüklenemedi. İnternet bağlantınızı kontrol edin.'
+   retry.hidden=false
+   retry.onclick=()=>unlock(raw)
+   return
+  }
+  let payload,key
+  try{
+   const bytes=Uint8Array.from(atob(raw.replaceAll('-','+').replaceAll('_','/')+'='),c=>c.charCodeAt(0))
+   key=await crypto.subtle.importKey('raw',bytes,'AES-GCM',false,['decrypt'])
+   payload=await decode(data,key)
+  }catch{
+   return recover('Bağlantı doğrulanamadı. '+hint)
+  }
+  try{localStorage.setItem(slot,raw)}catch{}
+  if(location.hash!=='#'+raw)try{history.replaceState(null,'','#'+raw)}catch{}
+  window.removeEventListener('hashchange',start)
+  input.value=''
+  document.getElementById('theme').textContent=payload.style
+  document.body.className='app'
+  document.body.innerHTML=payload.markup
+  const script=document.createElement('script')
+  script.textContent='(()=>{'+payload.program+'})()'
+  document.body.append(script)
+  watchUpdates(key,raw)
+ }
+ function start(){
+  let raw=location.hash.slice(1)
+  if(!raw)try{raw=localStorage.getItem(slot)}catch{}
+  unlock(raw)
+ }
+ window.addEventListener('hashchange',start)
+ start()
+})()
+</script></body></html>
